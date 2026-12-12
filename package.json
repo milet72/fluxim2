@@ -1,6 +1,6 @@
 {
   "name": "fluxim2",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "description": "Simple Node.js app to generate images via Replicate.",
   "main": "app.js",
   "scripts": {
@@ -15,6 +15,7 @@
     "express": "^5.2.1",
     "nodemon": "^3.1.11",
     "png-metadata-writer": "^1.0.1",
-    "replicate": "^1.4.0"
+    "replicate": "^1.4.0",
+    "jsonrepair": "^3.14.0"
   }
 }

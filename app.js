@@ -8,6 +8,7 @@ const https = require('https');
 const express = require('express');
 const replicate = require('replicate');
 const pngmeta = require('png-metadata-writer');
+const jsonrepair = require('jsonrepair')
 require('dotenv').config({quiet: true});
 
 /*
@@ -20,6 +21,20 @@ function debug()
 	
 	console.log.apply(console, arguments);
 } // debug()
+
+function isOptionTrue(optionValue)
+{
+	return optionValue==='1' || 
+			optionValue==='TRUE' || optionValue==='true' || optionValue==='T' || optionValue==='t' || 
+			optionValue==='YES' || optionValue==='yes' || optionValue==='Y' || optionValue==='y';
+} // isOptionTrue()
+
+function isOptionFalse(optionValue)
+{
+	return optionValue==='0' || 
+			optionValue==='FALSE' || optionValue==='false' || optionValue==='F' || optionValue==='f' || 
+			optionValue==='NO' || optionValue==='no' || optionValue==='N' || optionValue==='n';
+} // isOptionFalse()
 
 function makeDateId()
 {
@@ -75,7 +90,7 @@ function getDateTZ()
 	const getDSTOffset = (date) =>
 	{
         return date.getTimezoneOffset() < stdTimezoneOffset() ? 0 : -60;
-    }
+	}
 
 	let now = new Date();
 	now.setMinutes(now.getMinutes() - now.getTimezoneOffset() + getDSTOffset(now));
@@ -97,7 +112,7 @@ function mapValue(map, value, doFallback)
 	return result;
 } // mapValue()
 
-function toLatin1(text)
+function strToLatin1(text)
 {
 	// Step 1: normalize and remove diacritics
 	let out = text
@@ -141,7 +156,7 @@ function toLatin1(text)
 	});
 
 	return out;
-} // toLatin1()
+} // strToLatin1()
 
 function objectToLatin1(obj)
 {
@@ -153,7 +168,7 @@ function objectToLatin1(obj)
 		for(let i = 0; i < obj.length; i++)
 		{
 			if(typeof obj[i] === 'string')
-				obj[i] = toLatin1(obj[i]);
+				obj[i] = strToLatin1(obj[i]);
 			else if (typeof obj[i] === 'object')
 				objectToLatin1(obj[i]);
 		}
@@ -166,7 +181,7 @@ function objectToLatin1(obj)
 			continue;
 
 		if(typeof obj[key] === 'string')
-			obj[key] = toLatin1(obj[key]);
+			obj[key] = strToLatin1(obj[key]);
 		else if(typeof obj[key] === 'object')
 			objectToLatin1(obj[key]);
 	}
@@ -180,6 +195,7 @@ async function deleteFilesOlderThan(dirPath, hours)
 	const maxAgeMs = hours * 60 * 60 * 1000;
 
 	let delCnt = 0;
+	let delSize = 0;
 	const files = await fsp.readdir(dirPath);
 	for(const file of files)
 	{
@@ -203,6 +219,7 @@ async function deleteFilesOlderThan(dirPath, hours)
 			try
 			{
 				await fsp.unlink(filePath);
+				delSize += stats.size;
 				delCnt++;
 			}
 			catch(err)
@@ -213,8 +230,19 @@ async function deleteFilesOlderThan(dirPath, hours)
 		}
 	}
 
-	return delCnt;
+	return [delCnt, delSize];
 } // deleteFilesOlderThan()
+
+function getMemorySizeStr(byteSize)
+{
+	const sizePrefixes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+
+	let size = byteSize;
+	let magn = 0;
+	while(size>1024*10 && magn<sizePrefixes.length - 1)
+		size >>= 10, magn++;
+	return `${size} ${sizePrefixes[magn]}`;
+} // SmartFormatMemorySize()
 
 
 /*
@@ -282,9 +310,9 @@ function addMetaData(buffer, metaData)
 		'Source':		mdL1.source,
 		'Comment':		mdL1.comment
 	};
-	const md = {'tEXt': mdTXT};
+	const mdPNG = {'tEXt': mdTXT};
 
-	return pngmeta.writeMetadata(buffer, md);
+	return pngmeta.writeMetadata(buffer, mdPNG);
 } // addMetaData()
 
 async function writeFile(filePath, output, outputFormat, metaData)
@@ -360,16 +388,20 @@ async function imagePurgeHandler()
 
 	const imagePath = `./${GApp.imagePath}`;
 	let	delCnt = 0;
+	let delSize = 0;
 	try
 	{
-		delCnt = await deleteFilesOlderThan(imagePath, GApp.purgeTimeHours);
+		[delCnt, delSize] = await deleteFilesOlderThan(imagePath, GApp.purgeTimeHours);
 	}
 	catch(err)
 	{
 		const fullMessage = 'imagePurgeHandler() error: ' + err.message;
 		logDT(fullMessage, 'e');
 	}
-	logDT(`Purging files older than ${GApp.purgeTimeHours} hours from "${imagePath}", deleted ${delCnt} files`, 'i');
+	if(delCnt>0)
+		logDT(`Purging files older than ${GApp.purgeTimeHours} hours from "${imagePath}", deleted ${delCnt} files (${getMemorySizeStr(delSize)})`, 'i');
+	else
+		logDT(`Purging files older than ${GApp.purgeTimeHours} hours from "${imagePath}", no files to delete`, 'i');
 } // imagePurgeHandler()
 
 function checkPassword(password)
@@ -402,8 +434,10 @@ async function handleReplicatePOST(req, res)
 		req.socket?.remoteAddress ||
 		'127.0.0.1';
 
-	const json = req.body;
-	
+	const json = JSON.parse(jsonrepair.jsonrepair(JSON.stringify(req.body)));
+	json.modelPayload = (json.modelPayload);
+	json.modelPayload.disable_safety_checker = GApp.isUnrestricted;				// Fortunately, independent of model name of options is always 'disable_safety_checker'
+
 	// Check password
 	if(!checkPassword(json.password))
 	{
@@ -427,10 +461,11 @@ async function handleReplicatePOST(req, res)
 
 	// Log info
 	const MAX_PROMPT_DISPLAY_LEN = 150;
+	json.modelPayload.prompt = json.modelPayload.prompt.replace(/\"/g, '\\\"');
 	let shortPrompt = json.modelPayload.prompt;
 	if(shortPrompt.length>MAX_PROMPT_DISPLAY_LEN)
 		shortPrompt = shortPrompt.slice(0, MAX_PROMPT_DISPLAY_LEN) + ' [...]';
-	logDT(`${clientIP} ${shortModelName}\n"${shortPrompt}"`, 'i');
+	logDT(`IP:${clientIP} USER:"${json.userName}" MODEL:${shortModelName}\n"${shortPrompt}"`, 'i');
 
 	const input = json.modelPayload;
 	debug('handleReplicatePOST(), Replicate model:', json.fullModelName, 'Replicate input:', input);
@@ -507,18 +542,20 @@ async function initApp()
 	GApp.express.use(express.static(GApp.publicPath));
 	GApp.express.use(express.json());
 	GApp.express.post('/replicate', handleReplicatePOST);
-	GApp.express.listen(GApp.port, () =>
+	GApp.express.listen(GApp.port, GApp.ipAddress, () =>
 	{
-		logDT(`${pjson.name} ${pjson.version} listening on port ${GApp.port}`, 'i')
+		logDT(`${pjson.name} ${pjson.version} listening on ${ GApp.ipAddress}:${GApp.port}`, 'i')
 	});
 	
-	setInterval(imagePurgeHandler, GApp.purgeHandlerInterval * 1000);
+	setInterval(imagePurgeHandler, GApp.purgeHandlerIntervalHours * 3600 * 1000);
 } // initApp()
 
 let GApp =
 {
-	debugEnabled: process.env['DEBUG_MODE']=='1',
+	debugEnabled: isOptionTrue(process.env['DEBUG_MODE']),
+	ipAddress: process.env['IP_ADDRESS'] || '127.0.0.1',
 	port: process.env['PORT'] || 3000,
+	webPath: process.env['WEB_PATH'] || '/fluxim/',
 	express: express(),
 	replicateAPIToken: process.env['REPLICATE_API_TOKEN'] || '',
 	publicPath: 'public',
@@ -526,11 +563,12 @@ let GApp =
 	passwords: [],
 	passwordsSep: process.env['PASSWORDS_SEP'],
 	locale: process.env['LOCALE'],
-	purgeHandlerInterval: 3600,											// In seconds
 	purgeTimeHours: parseInt(process.env['PURGE_IMAGES_OLDER_THAN']),
+	purgeHandlerIntervalHours: parseInt(process.env['PURGE_IMAGES_INTERVAL']),
 	logFilePath: process.env['LOG_FILE'],
 	imgNamePrefix: process.env['IMG_NAME_PREFIX'],
-	pngMetaDataEnabled: process.env['PNG_METADATA']=='1'
+	pngMetaDataEnabled: isOptionTrue(process.env['PNG_METADATA']),
+	isUnrestricted: isOptionTrue(process.env['UNRESTRICTED'])
 }; // GApp
 
 initApp();

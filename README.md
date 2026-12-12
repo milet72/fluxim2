@@ -28,6 +28,8 @@ All configuration is done through `.env` file with the following variables to be
 
 * `PURGE_IMAGES_OLDER_THAN` – all generated images are stored on the server and generally available, this options removes after specified number of hours
 
+* `PURGE_IMAGES_INTERVAL` – start purge each `PURGE_IMAGES_INTERVAL' hour
+
 * `LOG_FILE` – path to log file
 
 * `IMG_NAME_PREFIX` – image names are generated semi-randomly, this prefix is added to file name in front of the name
@@ -43,6 +45,7 @@ All configuration is done through `.env` file with the following variables to be
     PASSWORDS=123456|qwerty|abcdef
     PASSWORDS_SEP=|
     PURGE_IMAGES_OLDER_THAN=24
+	PURGE_IMAGES_INTERVAL=4
     LOG_FILE=./fluxim2.log
     IMG_NAME_PREFIX=fluxim2
     PNG_METADATA=1

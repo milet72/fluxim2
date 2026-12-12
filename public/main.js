@@ -2,7 +2,8 @@ const formElem = document.getElementById('prompt-form');
 const outputElem = document.getElementById('output');
 const errorBoxElem = document.getElementById('error');
 
-const GImagePath = 'replicate/'
+const GImagePath = '/fluxim/replicate/';
+const GPOSTPath = 'https://www.milet.com.pl/fluxim/replicate';
 const GDebugEnabled = true;
 let GLastPrompt = '';
 let GLastPromptNoLF = '';
@@ -54,6 +55,20 @@ function makeRandomText(seed, len)
 
 	return result;
 } // makeRandomText()
+
+function makeRandomWords(seed, wordCnt, wordSize)
+{
+	if(wordCnt<=0 || wordSize<=0)
+		return '';
+
+	const text = makeRandomText(seed, wordCnt * wordSize);
+	const words = [];
+
+	for(let i=0; i<wordCnt; i++)
+		words.push(text.substring(i * wordSize, (i + 1) * wordSize));
+
+	return words.join(' ');
+} // makeRandomWords()
 
 function aspectToSize(aspectStr, maxSize)
 {
@@ -269,10 +284,10 @@ function getPrunaPayload(imageDescr)
 		guidance_scale: 1,
 		num_inference_steps: 8
 	};
-	if(imageDescr.enhanceRandomness)
+	if(imageDescr.randomness>0)
 	{
-		const rndText = makeRandomText(seed, 36);
-		payload.prompt += ` [RANDOMIZATION] ${rndText.slice(0, 12)} ${rndText.slice(12, 24)} ${rndText.slice(24, 36)}`;
+		const rndText = makeRandomWords(seed, imageDescr.randomness, 12);
+		payload.prompt += ` [RANDOMIZATION] ${rndText}`;
 	}
 	return payload;
 } // getPrunaPayload()
@@ -399,6 +414,7 @@ async function submitHandler(event)
 
 	const modelField = document.getElementById('model');
 	const seedField = document.getElementById('seed');
+	const randomnessField = document.getElementById('randomness');
 	const promptField = document.getElementById('prompt');
 	const aspectField = document.getElementById('aspectRatio');
 	const imageSizeField = document.getElementById('imageSize');
@@ -417,6 +433,8 @@ async function submitHandler(event)
 	const seedValueOk = !Number.isNaN(seedValue);
 	GLastSeed = seedValueOk ? seedValue : Math.floor(Math.random() * (1 << 30));
 	
+	const randomnessValue = parseInt(randomnessField.value, 10);
+	
 	GLastPrompt = promptField.value;
 	if(GLastPrompt=='')
 		GLastPrompt = 'Test image';
@@ -429,15 +447,15 @@ async function submitHandler(event)
 	// Generation parameters pack
 	const imageDescr =
 	{
-		prompt: GLastPromptNoLF,
+		prompt: GLastPromptNoLF.replace(/\"/g, '\\\"'),
 		aspectRatio: aspectRatio,
 		imageSize: imageSize,
 		seed: GLastSeed,
+		randomness: randomnessValue,
 		outputFormat: fileFormat,
 		goFast: false,
 		disableSafety: true,
 		enhancePrompt: false,
-		enhanceRandomness: !seedValueOk
 	};
 	const modelPayload = getModelPayload(shortModelName, imageDescr);
 	debug('modelPayload', modelPayload);
@@ -466,7 +484,7 @@ async function submitHandler(event)
 			headers: {'Content-Type': 'application/json'},
 			body: JSON.stringify(requestPayload)
 		};
-		const replicateResponse = await fetch('/replicate', fetchRequest);
+		const replicateResponse = await fetch(GPOSTPath, fetchRequest);
 		debug('/replicate response:', replicateResponse);
 		if(replicateResponse.status!=201)
 		{

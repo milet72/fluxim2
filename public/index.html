@@ -4,7 +4,8 @@
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Flux2 Image Maker</title>
-		<link rel="stylesheet" href="/styles.css">
+		<link rel="stylesheet" href="/fluxim/styles.css">
+		<link rel="icon" href="/fluxim/favicon.ico">
 	</head>
 	<body>
 		<div class="container">
@@ -40,6 +41,9 @@
 					<div class="form-grid">
 						<label><b>Ziarenko</b>
 							<input type="text" id="seed" name="seed" placeholder="ziarenko">
+						</label>
+						<label><b>Dod. losowość</b>
+							<input type="number" id="randomness" name="randomness" min="0" max="10" step="1" value="0">
 						</label>
 						<label><b>Proporcje obrazu</b>
 							<select id="aspectRatio" name="aspectRatio">
@@ -87,6 +91,6 @@
 			<div class="error" id="error"></div>
 		</div>
 
-		<script src="/main.js"></script>
+		<script src="/fluxim/main.js"></script>
 	</body>
 </html>
